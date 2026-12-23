@@ -1,227 +1,83 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>WinGo 30S Results Collector</title>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WinGo 30S – Results Collector</title>
 <style>
-*{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif}
-body{background:#0f1115;color:#eee;padding:12px}
-h1{font-size:18px;margin-bottom:10px}
-h2{font-size:14px;margin-bottom:8px}
-.card{background:#1a1d24;border-radius:10px;padding:12px;margin-bottom:12px}
-label{font-size:12px;color:#9aa;display:block;margin-bottom:3px}
-input{width:100%;padding:8px;border-radius:6px;border:1px solid #333;background:#0f1115;color:#eee;font-size:13px;margin-bottom:8px}
-.row{display:flex;gap:8px}.row>div{flex:1}
-button{padding:9px 12px;border:none;border-radius:6px;background:#ff9800;color:#000;font-weight:bold;font-size:13px;cursor:pointer;margin:3px 3px 0 0}
-button.sec{background:#2d323c;color:#eee}
-button.stop{background:#e53935;color:#fff}
-#status{font-size:12px;color:#9aa;margin-top:8px;min-height:16px;word-break:break-word}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
-.stat{background:#0f1115;border-radius:8px;padding:8px}
-.stat b{display:block;font-size:18px}
-.stat span{font-size:11px;color:#9aa}
-.tablewrap{max-height:380px;overflow:auto}
-table{width:100%;border-collapse:collapse;font-size:12px}
-th,td{padding:6px 4px;text-align:left;border-bottom:1px solid #2a2e37;white-space:nowrap}
-th{position:sticky;top:0;background:#1a1d24}
-.ball{display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;border-radius:50%;font-weight:bold;color:#fff;background:#555}
-.red{background:#e53935}.green{background:#43a047}.violet{background:#8e24aa}
-.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:3px}
-details{font-size:12px;margin-top:8px}
-pre{max-height:160px;overflow:auto;background:#0f1115;padding:8px;border-radius:6px;font-size:11px}
-.pbox small{display:block;color:#9aa;font-size:11px;margin-bottom:4px}
-.pbox b{font-size:22px;color:#ff9800}
-.note{font-size:11px;color:#9aa;margin-top:8px;line-height:1.4}
-</style>
-</head>
+*{box-sizing:border-box}body{margin:0;padding:14px;background:#10131a;color:#edf1f7;font:14px Arial,sans-serif}h1{font-size:20px;margin:0 0 12px}.card{background:#1b202b;border:1px solid #2d3544;border-radius:12px;padding:14px;margin:0 0 12px}label{display:block;color:#aeb9ca;font-size:12px;margin:8px 0 4px}input{width:100%;padding:9px;border:1px solid #3a4558;border-radius:7px;background:#10131a;color:#fff}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}button{padding:10px 13px;border:0;border-radius:7px;margin:8px 5px 0 0;background:#ffb020;color:#161616;font-weight:bold;cursor:pointer}button.secondary{background:#354156;color:#fff}button.danger{background:#a8323e;color:#fff}#status{color:#bdc8d8;font-size:12px;margin-top:10px;overflow-wrap:anywhere}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px}.stat{background:#111722;padding:10px;border-radius:8px;text-align:center}.stat b{display:block;font-size:20px}.stat span{font-size:11px;color:#aeb9ca}.tablewrap{max-height:55vh;overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:8px;border-bottom:1px solid #303949;text-align:left;vertical-align:top}th{position:sticky;top:0;background:#202735}td.raw{white-space:pre-wrap;overflow-wrap:anywhere;min-width:220px}.note{color:#aeb9ca;font-size:12px;line-height:1.5}.pill{display:inline-block;background:#27364b;padding:3px 7px;border-radius:20px}
+@media print{body{background:#fff;color:#111;padding:0;font-size:9px}.card{background:#fff;color:#111;border:0;padding:0;margin:0 0 10px}h1{font-size:16px}button,input,label,#status,.no-print,.stats{display:none!important}.tablewrap{max-height:none;overflow:visible}table{font-size:8px;table-layout:fixed}th,td{color:#111;background:#fff;border:1px solid #bbb;padding:4px;white-space:normal;overflow-wrap:anywhere}th{position:static}td.raw{min-width:0}thead{display:table-header-group}tr{break-inside:avoid} .print-meta{display:block!important}}
+.print-meta{display:none}
+</style></head>
 <body>
 <h1>WinGo 30S – Results Collector</h1>
-
-<div class="card">
-  <label>API base URL</label>
-  <input id="base" value="https://draw.ar-lottery01.com/WinGo/WinGo_30S">
-  <label>CORS proxy prefix (optional)</label>
-  <input id="proxy" placeholder="e.g. https://corsproxy.io/?url=">
-  <div class="row">
-    <div><label>Page size</label><input id="pageSize" type="number" value="10" min="1" max="100"></div>
-    <div><label>Refresh (sec)</label><input id="interval" type="number" value="10" min="3"></div>
-    <div><label>Backfill pages</label><input id="pages" type="number" value="5" min="1" max="200"></div>
-  </div>
-  <button id="startBtn">▶ Start auto-collect</button>
-  <button id="stopBtn" class="stop" style="display:none">■ Stop</button>
-  <button class="sec" id="fetchOnce">Fetch once</button>
-  <button class="sec" id="backfill">Backfill pages</button>
-  <div id="status">Idle.</div>
-  <details><summary>Last raw response</summary><pre id="raw">–</pre></details>
+<div class="card no-print">
+<div class="grid">
+<div><label>API base URL</label><input id="base" value="https://draw.ar-lottery01.com/WinGo/WinGo_30S"></div>
+<div><label>Optional CORS proxy prefix</label><input id="proxy" placeholder="Proxy prefix, if required"></div>
+<div><label>Records per API page (max 100)</label><input id="pageSize" type="number" value="100" min="1" max="100"></div>
+<div><label>Auto refresh (seconds)</label><input id="interval" type="number" value="10" min="3"></div>
+<div><label>Backfill pages (100 pages ≈ 10,000 at page size 100)</label><input id="pages" type="number" value="120" min="1" max="1000"></div>
 </div>
-<div class="card">
-  <div class="stats">
-    <div class="stat"><b id="sTotal">0</b><span>Stored</span></div>
-    <div class="stat"><b id="sBig">0</b><span>Big (5-9)</span></div>
-    <div class="stat"><b id="sSmall">0</b><span>Small (0-4)</span></div>
-    <div class="stat"><b id="sRed" style="color:#e53935">0</b><span>Red</span></div>
-    <div class="stat"><b id="sGreen" style="color:#43a047">0</b><span>Green</span></div>
-    <div class="stat"><b id="sViolet" style="color:#8e24aa">0</b><span>Violet</span></div>
-  </div>
+<button id="startBtn">Start auto-collect</button><button id="stopBtn" class="danger" hidden>Stop</button><button class="secondary" id="fetchOnce">Fetch once</button><button class="secondary" id="backfill">Backfill history</button>
+<div id="status">Opening local database…</div>
+<p class="note">Records are stored in this browser using IndexedDB. Collection can only retrieve records the configured source API actually provides; it cannot guarantee missing or unpublished history. Keep this browser's site data intact and export backups regularly.</p>
 </div>
-
+<div class="card"><div class="stats">
+<div class="stat"><b id="sTotal">0</b><span>Stored records</span></div><div class="stat"><b id="sBig">0</b><span>Big</span></div><div class="stat"><b id="sSmall">0</b><span>Small</span></div><div class="stat"><b id="sRed">0</b><span>Red</span></div><div class="stat"><b id="sGreen">0</b><span>Green</span></div><div class="stat"><b id="sViolet">0</b><span>Violet</span></div>
+</div></div>
 <div class="card">
-  <button class="sec" id="csvBtn">⬇ CSV</button>
-  <button class="sec" id="jsonBtn">⬇ JSON</button>
-  <button class="sec" id="clearBtn">🗑 Clear</button>
-  <div class="tablewrap" style="margin-top:10px">
-    <table>
-      <thead><tr><th>Issue</th><th>No.</th><th>Size</th><th>Colour</th><th>Extra</th></tr></thead>
-      <tbody id="tbody"></tbody>
-    </table>
-  </div>
+<div class="no-print"><button class="secondary" id="pdfBtn">Print / Save all records as PDF</button><button class="secondary" id="csvBtn">Export CSV</button><button class="secondary" id="jsonBtn">Export full JSON backup</button><button class="danger" id="clearBtn">Clear all records</button><p class="note">PDF export opens your browser's print dialog. Choose “Save as PDF”. It includes every stored record and the full source fields for each issue.</p></div>
+<div class="print-meta"><p id="printMeta"></p></div>
+<div class="tablewrap"><table><thead><tr><th>Issue number</th><th>Result number</th><th>Size</th><th>Colour</th><th>Other source fields (full record)</th></tr></thead><tbody id="tbody"></tbody></table></div>
 </div>
-
 <script>
-const $ = id => document.getElementById(id);
-const KEY = 'wingo_store_v1';
-const store = new Map();
-let timer = null;
-
-// ---------- storage ----------
-function save(){
-  try{ localStorage.setItem(KEY, JSON.stringify([...store.values()])); }
-  catch(e){ setStatus('Could not save: ' + e.message); }
+const $=id=>document.getElementById(id), DB_NAME='wingo_collector_db', STORE='records';
+const records=new Map(); let db=null,timer=null,busy=false;
+function status(s){$('status').textContent=s}
+function openDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains(STORE))d.createObjectStore(STORE,{keyPath:'issue'})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
+function dbAll(){return new Promise((resolve,reject)=>{const req=db.transaction(STORE,'readonly').objectStore(STORE).getAll();req.onsuccess=()=>resolve(req.result||[]);req.onerror=()=>reject(req.error)})}
+function dbPutMany(rows){return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,'readwrite'),os=tx.objectStore(STORE);rows.forEach(r=>os.put(r));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}
+function dbClear(){return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,'readwrite');tx.objectStore(STORE).clear();tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)})}
+function val(o,keys){for(const k of keys){if(o[k]!==undefined&&o[k]!==null&&o[k]!=='')return o[k]}return ''}
+function asText(v){if(Array.isArray(v))return v.map(asText).join(', ');if(v&&typeof v==='object')return JSON.stringify(v);return String(v??'')}
+function normalize(item){
+ const issue=asText(val(item,['issueNumber','issue','period','issue_no','drawIssue','expect'])).trim();if(!issue)return null;
+ const number=val(item,['number','result','num','openNumber','winningNumber','lotteryNumber']);
+ const suppliedSize=val(item,['size','bigSmall','big_small','resultSize']);
+ const n=Number(number),size=asText(suppliedSize)||(Number.isFinite(n)?(n>=5?'Big':'Small'):'');
+ const colour=asText(val(item,['colour','color','colourName','colorName','resultColor','resultColour']));
+ return {issue,number:asText(number),size,colour,extra:asText(val(item,['sum','premium','extra'])),raw:item,firstSeen:new Date().toISOString()};
 }
-function load(){
-  try{
-    const arr = JSON.parse(localStorage.getItem(KEY) || '[]');
-    arr.forEach(r => store.set(r.issue, r));
-  }catch(e){}
-}
-
-function setStatus(msg){ $('status').textContent = msg; }
-
-// ---------- fetching ----------
-function buildUrl(pageNo, pageSize){
-  const base = $('base').value.trim().replace(/\/$/,'');
-  const url = `${base}/GetHistoryIssuePage.json?pageNo=${pageNo}&pageSize=${pageSize}&ts=${Date.now()}`;
-  const proxy = $('proxy').value.trim();
-  return proxy ? proxy + encodeURIComponent(url) : url;
-}
-
-async function fetchPage(pageNo){
-  const size = parseInt($('pageSize').value) || 10;
-  const res = await fetch(buildUrl(pageNo, size), {cache:'no-store'});
-  if(!res.ok) throw new Error('HTTP ' + res.status);
-  const json = await res.json();
-  $('raw').textContent = JSON.stringify(json, null, 2).slice(0, 3000);
-  const list = (json.data && json.data.list) || json.list || json.data || [];
-  if(!Array.isArray(list)) throw new Error('Unexpected response format - check raw response');
-  let added = 0;
-  for(const item of list){
-    const issue = String(item.issueNumber ?? item.issue ?? item.period ?? '');
-    if(!issue || store.has(issue)) continue;
-    const num = parseInt(item.number ?? item.result ?? item.num);
-    store.set(issue, {
-      issue,
-      number: isNaN(num) ? '' : num,
-      colour: String(item.colour ?? item.color ?? ''),
-      size: isNaN(num) ? '' : (num >= 5 ? 'Big' : 'Small'),
-      extra: item.sum ?? item.premium ?? ''
-    });
-    added++;
-  }
-  if(added) save();
-  return {added, total: list.length};
-}
-
-function sorted(){ // newest first
-  return [...store.values()].sort((a,b)=> (a.issue < b.issue ? 1 : a.issue > b.issue ? -1 : 0));
-}
-
-// ---------- rendering ----------
+function sorted(){return [...records.values()].sort((a,b)=>b.issue.localeCompare(a.issue,undefined,{numeric:true}))}
 function render(){
-  const rows = sorted();
-  $('tbody').innerHTML = rows.slice(0,300).map(r=>{
-    const cols = r.colour.split(',').map(c=>c.trim()).filter(Boolean);
-    const dots = cols.map(c=>`<span class="dot ${c}"></span>${c}`).join(' ');
-    const ballCls = cols.includes('violet') ? 'violet' : (cols[0] || '');
-    return `<tr><td>${r.issue}</td><td><span class="ball ${ballCls}">${r.number}</span></td><td>${r.size}</td><td>${dots}</td><td>${r.extra}</td></tr>`;
-  }).join('');
-  $('sTotal').textContent = rows.length;
-  $('sBig').textContent = rows.filter(r=>r.size==='Big').length;
-  $('sSmall').textContent = rows.filter(r=>r.size==='Small').length;
-  $('sRed').textContent = rows.filter(r=>r.colour.includes('red')).length;
-  $('sGreen').textContent = rows.filter(r=>r.colour.includes('green')).length;
-  $('sViolet').textContent = rows.filter(r=>r.colour.includes('violet')).length;
+ const rows=sorted();$('tbody').replaceChildren();
+ for(const r of rows){const tr=document.createElement('tr');for(const v of [r.issue,r.number,r.size,r.colour,JSON.stringify(r.raw)]){const td=document.createElement('td');td.textContent=v; if(v===JSON.stringify(r.raw))td.className='raw';tr.append(td)}$('tbody').append(tr)}
+ $('sTotal').textContent=rows.length;$('sBig').textContent=rows.filter(r=>r.size.toLowerCase()==='big').length;$('sSmall').textContent=rows.filter(r=>r.size.toLowerCase()==='small').length;
+ $('sRed').textContent=rows.filter(r=>r.colour.toLowerCase().includes('red')).length;$('sGreen').textContent=rows.filter(r=>r.colour.toLowerCase().includes('green')).length;$('sViolet').textContent=rows.filter(r=>r.colour.toLowerCase().includes('violet')).length;
+ $('printMeta').textContent='WinGo 30S results archive • '+rows.length+' records • Exported '+new Date().toLocaleString();
 }
-
-// ---------- actions ----------
-async function collectOnce(){
-  try{
-    const {added,total} = await fetchPage(1);
-    render();
-    setStatus(`${new Date().toLocaleTimeString()} - fetched ${total}, new: ${added}, stored: ${store.size}`);
-  }catch(e){
-    setStatus('Error: ' + e.message + ' (if "Failed to fetch", it is likely CORS - try a proxy prefix)');
-  }
+function urlFor(page,size){const base=$('base').value.trim().replace(/\/$/,'');const u=base+'/GetHistoryIssuePage.json?pageNo='+page+'&pageSize='+size+'&ts='+Date.now();const p=$('proxy').value.trim();return p?p+encodeURIComponent(u):u}
+async function fetchPage(page){
+ const size=Math.max(1,Math.min(100,Number($('pageSize').value)||100)),res=await fetch(urlFor(page,size),{cache:'no-store'});if(!res.ok)throw Error('API HTTP '+res.status);
+ const json=await res.json();const list=(json?.data?.list)||json?.list||(Array.isArray(json?.data)?json.data:null);if(!Array.isArray(list))throw Error('Unexpected API response: no result list. Check the raw API format.');
+ const added=[];for(const item of list){if(!item||typeof item!=='object')continue;const r=normalize(item);if(r&&!records.has(r.issue)){records.set(r.issue,r);added.push(r)}}
+ if(added.length)await dbPutMany(added);return {added:added.length,count:list.length};
 }
-
+async function collectOnce(){if(busy)return;busy=true;try{const x=await fetchPage(1);render();status(new Date().toLocaleTimeString()+' • fetched '+x.count+' • new '+x.added+' • saved '+records.size)}catch(e){status('Collection error: '+e.message)}finally{busy=false}}
 async function backfill(){
-  const pages = parseInt($('pages').value) || 1;
-  let totalAdded = 0;
-  try{
-    for(let p=1;p<=pages;p++){
-      setStatus(`Backfilling page ${p}/${pages}...`);
-      const {added,total} = await fetchPage(p);
-      totalAdded += added;
-      if(total === 0) break;
-      await new Promise(r=>setTimeout(r,400));
-    }
-    render();
-    setStatus(`Backfill done. New records: ${totalAdded}, stored: ${store.size}`);
-  }catch(e){
-    render();
-    setStatus('Error: ' + e.message);
-  }
+ if(busy)return;busy=true;let added=0;const pages=Math.max(1,Math.min(1000,Number($('pages').value)||120));
+ try{for(let p=1;p<=pages;p++){status('Backfilling page '+p+'/'+pages+' • stored '+records.size);const x=await fetchPage(p);added+=x.added;if(x.count===0)break;if(records.size>=10000){status('10,000+ records stored. Backfill continues only if configured pages remain.');}await new Promise(r=>setTimeout(r,250))}
+ render();status('Backfill finished • new '+added+' • total stored '+records.size+' • verify source API history coverage.')
+ }catch(e){render();status('Backfill stopped: '+e.message+' • saved records remain available.')}finally{busy=false}
 }
-
-function start(){
-  const sec = Math.max(3, parseInt($('interval').value) || 10);
-  collectOnce();
-  timer = setInterval(collectOnce, sec*1000);
-  $('startBtn').style.display='none';
-  $('stopBtn').style.display='inline-block';
-}
-function stop(){
-  clearInterval(timer); timer=null;
-  $('startBtn').style.display='inline-block';
-  $('stopBtn').style.display='none';
-  setStatus('Stopped.');
-}
-
-function download(name, text, type){
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text],{type}));
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
-
-$('startBtn').onclick = start;
-$('stopBtn').onclick = stop;
-$('fetchOnce').onclick = collectOnce;
-$('backfill').onclick = backfill;
-$('clearBtn').onclick = ()=>{
-  if(confirm('Delete ALL stored results?')){ store.clear(); save(); render(); }
-};
-$('jsonBtn').onclick = ()=> download('wingo_results.json', JSON.stringify(sorted(),null,2), 'application/json');
-$('csvBtn').onclick = ()=>{
-  const lines = ['issue,number,size,colour,extra'];
-  sorted().forEach(r=>lines.push([r.issue,r.number,r.size,`"${r.colour}"`,r.extra].join(',')));
-  download('wingo_results.csv', lines.join('\n'), 'text/csv');
-};
-
-load();
-render();
-setStatus(`Loaded ${store.size} saved results.`);
-</script>
-</body>
-</html>
+function start(){if(timer)return;const sec=Math.max(3,Number($('interval').value)||10);collectOnce();timer=setInterval(collectOnce,sec*1000);$('startBtn').hidden=true;$('stopBtn').hidden=false}
+function stop(){clearInterval(timer);timer=null;$('startBtn').hidden=false;$('stopBtn').hidden=true;status('Auto-collection stopped.')}
+function download(name,data,type){const blob=new Blob([data],{type}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+function csvCell(v){let s=String(v??'');if(/^[=+@\-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
+$('startBtn').onclick=start;$('stopBtn').onclick=stop;$('fetchOnce').onclick=collectOnce;$('backfill').onclick=backfill;
+$('pdfBtn').onclick=()=>{render();window.print()};
+$('jsonBtn').onclick=()=>download('wingo-full-backup.json',JSON.stringify(sorted(),null,2),'application/json');
+$('csvBtn').onclick=()=>{const rows=[['issue','number','size','colour','extra','raw_json']];sorted().forEach(r=>rows.push([r.issue,r.number,r.size,r.colour,r.extra,JSON.stringify(r.raw)]));download('wingo-results.csv','\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8')};
+$('clearBtn').onclick=async()=>{if(confirm('Permanently delete all locally stored records?')){stop();await dbClear();records.clear();render();status('All local records cleared.')}};
+(async()=>{try{db=await openDB();const old=await dbAll();old.forEach(r=>records.set(r.issue,r));render();status('Database ready • loaded '+records.size+' records. Run Backfill history to collect older issues.')}catch(e){status('Local database unavailable: '+e.message+' • use a modern browser with IndexedDB enabled.')}})();
+</script></body></html>

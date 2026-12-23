@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WinGo Collector + Predictor Check</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif}
+body{background:#0f1115;color:#eee;padding:12px}
+h1{font-size:18px;margin-bottom:10px}
+h2{font-size:14px;margin-bottom:8px}
+.card{background:#1a1d24;border-radius:10px;padding:12px;margin-bottom:12px}
+label{font-size:12px;color:#9aa;display:block;margin-bottom:3px}
+input{width:100%;padding:8px;border-radius:6px;border:1px solid #333;background:#0f1115;color:#eee;font-size:13px;margin-bottom:8px}
+.row{display:flex;gap:8px}.row>div{flex:1}
+button{padding:9px 12px;border:none;border-radius:6px;background:#ff9800;color:#000;font-weight:bold;font-size:13px;cursor:pointer;margin:3px 3px 0 0}
+button.sec{background:#2d323c;color:#eee}
+button.stop{background:#e53935;color:#fff}
+#status{font-size:12px;color:#9aa;margin-top:8px;min-height:16px;word-break:break-word}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.stat{background:#0f1115;border-radius:8px;padding:8px}
+.stat b{display:block;font-size:18px}
+.stat span{font-size:11px;color:#9aa}
+.tablewrap{max-height:380px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{padding:6px 4px;text-align:left;border-bottom:1px solid #2a2e37;white-space:nowrap}
+th{position:sticky;top:0;background:#1a1d24}
+.ball{display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;border-radius:50%;font-weight:bold;color:#fff;background:#555}
+.red{background:#e53935}.green{background:#43a047}.violet{background:#8e24aa}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:3px}
+details{font-size:12px;margin-top:8px}
+pre{max-height:160px;overflow:auto;background:#0f1115;padding:8px;border-radius:6px;font-size:11px}
+.pred{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.pbox{background:#0f1115;border-radius:8px;padding:10px;text-align:center}
+.pbox small{display:block;color:#9aa;font-size:11px;margin-bottom:4px}
+.pbox b{font-size:22px;color:#ff9800}
+.note{font-size:11px;color:#9aa;margin-top:8px;line-height:1.4}
+.warn{color:#ffb74d}
+.good{color:#66bb6a}.bad{color:#ef5350}
+</style>
+</head>
+<body>
+<h1>WinGo 30S – Collector + Predictor Check</h1>
+
+<div class="card">
+  <label>API base URL</label>
+  <input id="base" value="https://draw.ar-lottery01.com/WinGo/WinGo_30S">
+  <label>CORS proxy prefix (optional)</label>
+  <input id="proxy" placeholder="e.g. https://corsproxy.io/?url=">
+  <div class="row">
+    <div><label>Page size</label><input id="pageSize" type="number" value="10" min="1" max="100"></div>
+    <div><label>Refresh (sec)</label><input id="interval" type="number" value="10" min="3"></div>
+    <div><label>Backfill pages</label><input id="pages" type="number" value="5" min="1" max="200"></div>
+  </div>
+  <button id="startBtn">▶ Start auto-collect</button>
+  <button id="stopBtn" class="stop" style="display:none">■ Stop</button>
+  <button class="sec" id="fetchOnce">Fetch once</button>
+  <button class="sec" id="backfill">Backfill pages</button>
+  <div id="status">Idle.</div>
+  <details><summary>Last raw response</summary><pre id="raw">–</pre></details>
+</div>
+
+<div class="card">
+  <h2>Next result "prediction"</h2>
+  <div class="note" id="nextIssue"></div>
+  <div class="pred" id="predBox"></div>
+  <h2 style="margin-top:12px">Backtest: how often was each method right?</h2>
+  <div class="tablewrap" style="max-height:none"><table>
+    <thead><tr><th>Method</th><th>Target</th><th>Hits</th><th>Hit rate</th><th>Pure chance</th></tr></thead>
+    <tbody id="btBody"></tbody>
+  </table></div>
+  <div class="note" id="verdict"></div>
+</div>
+
+<div class="card">
+  <div class="stats">
+    <div class="stat"><b id="sTotal">0</b><span>Stored</span></div>
+    <div class="stat"><b id="sBig">0</b><span>Big (5-9)</span></div>
+    <div class="stat"><b id="sSmall">0</b><span>Small (0-4)</span></div>
+    <div class="stat"><b id="sRed" style="color:#e53935">0</b><span>Red</span></div>
+    <div class="stat"><b id="sGreen" style="color:#43a047">0</b><span>Green</span></div>
+    <div class="stat"><b id="sViolet" style="color:#8e24aa">0</b><span>Violet</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <button class="sec" id="csvBtn">⬇ CSV</button>
+  <button class="sec" id="jsonBtn">⬇ JSON</button>
+  <button class="sec" id="clearBtn">🗑 Clear</button>
+  <div class="tablewrap" style="margin-top:10px">
+    <table>
+      <thead><tr><th>Issue</th><th>No.</th><th>Size</th><th>Colour</th><th>Extra</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const KEY = 'wingo_store_v1';
+const store = new Map();
+let timer = null;
+
+// ---------- storage ----------
+function save(){
+  try{ localStorage.setItem(KEY, JSON.stringify([...store.values()])); }
+  catch(e){ setStatus('Could not save: ' + e.message); }
+}
+function load(){
+  try{
+    const arr = JSON.parse(localStorage.getItem(KEY) || '[]');
+    arr.forEach(r => store.set(r.issue, r));
+  }catch(e){}
+}
+
+function setStatus(msg){ $('status').textContent = msg; }
+
+// ---------- fetching ----------
+function buildUrl(pageNo, pageSize){
+  const base = $('base').value.trim().replace(/\/$/,'');
+  const url = `${base}/GetHistoryIssuePage.json?pageNo=${pageNo}&pageSize=${pageSize}&ts=${Date.now()}`;
+  const proxy = $('proxy').value.trim();
+  return proxy ? proxy + encodeURIComponent(url) : url;
+}
+
+async function fetchPage(pageNo){
+  const size = parseInt($('pageSize').value) || 10;
+  const res = await fetch(buildUrl(pageNo, size), {cache:'no-store'});
+  if(!res.ok) throw new Error('HTTP ' + res.status);
+  const json = await res.json();
+  $('raw').textContent = JSON.stringify(json, null, 2).slice(0, 3000);
+  const list = (json.data && json.data.list) || json.list || json.data || [];
+  if(!Array.isArray(list)) throw new Error('Unexpected response format - check raw response');
+  let added = 0;
+  for(const item of list){
+    const issue = String(item.issueNumber ?? item.issue ?? item.period ?? '');
+    if(!issue || store.has(issue)) continue;
+    const num = parseInt(item.number ?? item.result ?? item.num);
+    store.set(issue, {
+      issue,
+      number: isNaN(num) ? '' : num,
+      colour: String(item.colour ?? item.color ?? ''),
+      size: isNaN(num) ? '' : (num >= 5 ? 'Big' : 'Small'),
+      extra: item.sum ?? item.premium ?? ''
+    });
+    added++;
+  }
+  if(added) save();
+  return {added, total: list.length};
+}
+
+function sorted(){ // newest first
+  return [...store.values()].sort((a,b)=> (a.issue < b.issue ? 1 : a.issue > b.issue ? -1 : 0));
+}
+
+// ---------- prediction methods ----------
+// series = array of numbers 0-9, oldest -> newest
+function argmax(arr){ let bi=0; for(let i=1;i<arr.length;i++) if(arr[i]>arr[bi]) bi=i; return bi; }
+
+function mFreq(series, W=50){
+  const s = series.slice(-W), c = Array(10).fill(0);
+  s.forEach(n=>c[n]++);
+  return argmax(c);
+}
+function mOverdue(series){ // number not seen for the longest time
+  const gap = Array(10).fill(series.length + 1);
+  for(let i=series.length-1;i>=0;i--){
+    const n = series[i], d = series.length-1-i;
+    if(gap[n] > series.length) gap[n] = d;
+  }
+  return argmax(gap);
+}
+function mMarkov(series){ // most common follower of the last number
+  const last = series[series.length-1], c = Array(10).fill(0);
+  for(let i=0;i<series.length-1;i++) if(series[i]===last) c[series[i+1]]++;
+  return c.some(x=>x>0) ? argmax(c) : mFreq(series);
+}
+function sizeOf(n){ return n>=5 ? 'Big' : 'Small'; }
+function sFreq(series, W=20){
+  const s = series.slice(-W); const big = s.filter(n=>n>=5).length;
+  return big*2 >= s.length ? 'Big' : 'Small';
+}
+function sReverse(series){ // bet against the last result (streak reversal)
+  return sizeOf(series[series.length-1]) === 'Big' ? 'Small' : 'Big';
+}
+function sMarkov(series){
+  const last = sizeOf(series[series.length-1]);
+  const c = {Big:0, Small:0};
+  for(let i=0;i<series.length-1;i++) if(sizeOf(series[i])===last) c[sizeOf(series[i+1])]++;
+  return c.Big >= c.Small ? 'Big' : 'Small';
+}
+
+const METHODS = [
+  {name:'Frequency (last 50)', target:'Number', fn:mFreq,    base:0.10, num:true},
+  {name:'Most overdue',        target:'Number', fn:mOverdue, base:0.10, num:true},
+  {name:'Markov follower',     target:'Number', fn:mMarkov,  base:0.10, num:true},
+  {name:'Majority (last 20)',  target:'Big/Small', fn:sFreq,    base:0.50},
+  {name:'Streak reversal',     target:'Big/Small', fn:sReverse, base:0.50},
+  {name:'Markov size',         target:'Big/Small', fn:sMarkov,  base:0.50}
+];
+
+function series(){
+  return sorted().slice().reverse().map(r=>r.number).filter(n=>n!=='' && !isNaN(n));
+}
+
+function backtest(s){
+  const MINW = 30, MAXTEST = 400;
+  const start = Math.max(MINW, s.length - MAXTEST);
+  return METHODS.map(m=>{
+    let hits=0, tests=0;
+    for(let i=start;i<s.length;i++){
+      const p = m.fn(s.slice(0,i));
+      const actual = m.num ? s[i] : sizeOf(s[i]);
+      if(p === actual) hits++;
+      tests++;
+    }
+    return {m, hits, tests, rate: tests ? hits/tests : 0};
+  });
+}
+
+function renderPrediction(){
+  const s = series();
+  const rows = sorted();
+  if(s.length < 40){
+    $('predBox').innerHTML = '';
+    $('btBody').innerHTML = '';
+    $('nextIssue').textContent = `Need at least 40 stored results (have ${s.length}). Run Backfill pages.`;
+    $('verdict').textContent = '';
+    return;
+  }
+  try{
+    $('nextIssue').textContent = 'Next period: ' + (BigInt(rows[0].issue) + 1n).toString();
+  }catch(e){ $('nextIssue').textContent = ''; }
+
+  $('predBox').innerHTML = METHODS.map(m=>{
+    const p = m.fn(s);
+    return `<div class="pbox"><small>${m.name}</small><b>${p}</b></div>`;
+  }).join('');
+
+  const bt = backtest(s);
+  $('btBody').innerHTML = bt.map(r=>{
+    const diff = r.rate - r.m.base;
+    const cls = diff > 0.05 ? 'good' : (diff < -0.02 ? 'bad' : '');
+    return `<tr><td>${r.m.name}</td><td>${r.m.target}</td><td>${r.hits}/${r.tests}</td>
+      <td class="${cls}">${(r.rate*100).toFixed(1)}%</td><td>${(r.m.base*100).toFixed(0)}%</td></tr>`;
+  }).join('');
+
+  const tests = bt[0].tests;
+  // rough noise band: ~2 standard deviations of luck
+  const noiseNum = 2*Math.sqrt(0.1*0.9/tests)*100;
+  const noiseSize = 2*Math.sqrt(0.5*0.5/tests)*100;
+  $('verdict').innerHTML = `<span class="warn">Reading this:</span> each method was tested on ${tests} past draws using only the data before each draw. Luck alone moves a number method about ±${noiseNum.toFixed(1)}% and a Big/Small method about ±${noiseSize.toFixed(1)}% around chance. If a hit rate sits inside that band, the method is doing nothing. Keep collecting more data and re-check: a method that looks good on a small sample usually falls back to chance.`;
+}
+
+// ---------- rendering ----------
+function render(){
+  const rows = sorted();
+  $('tbody').innerHTML = rows.slice(0,300).map(r=>{
+    const cols = r.colour.split(',').map(c=>c.trim()).filter(Boolean);
+    const dots = cols.map(c=>`<span class="dot ${c}"></span>${c}`).join(' ');
+    const ballCls = cols.includes('violet') ? 'violet' : (cols[0] || '');
+    return `<tr><td>${r.issue}</td><td><span class="ball ${ballCls}">${r.number}</span></td><td>${r.size}</td><td>${dots}</td><td>${r.extra}</td></tr>`;
+  }).join('');
+  $('sTotal').textContent = rows.length;
+  $('sBig').textContent = rows.filter(r=>r.size==='Big').length;
+  $('sSmall').textContent = rows.filter(r=>r.size==='Small').length;
+  $('sRed').textContent = rows.filter(r=>r.colour.includes('red')).length;
+  $('sGreen').textContent = rows.filter(r=>r.colour.includes('green')).length;
+  $('sViolet').textContent = rows.filter(r=>r.colour.includes('violet')).length;
+  renderPrediction();
+}
+
+// ---------- actions ----------
+async function collectOnce(){
+  try{
+    const {added,total} = await fetchPage(1);
+    render();
+    setStatus(`${new Date().toLocaleTimeString()} - fetched ${total}, new: ${added}, stored: ${store.size}`);
+  }catch(e){
+    setStatus('Error: ' + e.message + ' (if "Failed to fetch", it is likely CORS - try a proxy prefix)');
+  }
+}
+
+async function backfill(){
+  const pages = parseInt($('pages').value) || 1;
+  let totalAdded = 0;
+  try{
+    for(let p=1;p<=pages;p++){
+      setStatus(`Backfilling page ${p}/${pages}...`);
+      const {added,total} = await fetchPage(p);
+      totalAdded += added;
+      if(total === 0) break;
+      await new Promise(r=>setTimeout(r,400));
+    }
+    render();
+    setStatus(`Backfill done. New records: ${totalAdded}, stored: ${store.size}`);
+  }catch(e){
+    render();
+    setStatus('Error: ' + e.message);
+  }
+}
+
+function start(){
+  const sec = Math.max(3, parseInt($('interval').value) || 10);
+  collectOnce();
+  timer = setInterval(collectOnce, sec*1000);
+  $('startBtn').style.display='none';
+  $('stopBtn').style.display='inline-block';
+}
+function stop(){
+  clearInterval(timer); timer=null;
+  $('startBtn').style.display='inline-block';
+  $('stopBtn').style.display='none';
+  setStatus('Stopped.');
+}
+
+function download(name, text, type){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text],{type}));
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+$('startBtn').onclick = start;
+$('stopBtn').onclick = stop;
+$('fetchOnce').onclick = collectOnce;
+$('backfill').onclick = backfill;
+$('clearBtn').onclick = ()=>{
+  if(confirm('Delete ALL stored results?')){ store.clear(); save(); render(); }
+};
+$('jsonBtn').onclick = ()=> download('wingo_results.json', JSON.stringify(sorted(),null,2), 'application/json');
+$('csvBtn').onclick = ()=>{
+  const lines = ['issue,number,size,colour,extra'];
+  sorted().forEach(r=>lines.push([r.issue,r.number,r.size,`"${r.colour}"`,r.extra].join(',')));
+  download('wingo_results.csv', lines.join('\n'), 'text/csv');
+};
+
+load();
+render();
+setStatus(`Loaded ${store.size} saved results.`);
+</script>
+</body>
+</html>

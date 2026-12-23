@@ -41,7 +41,7 @@ function dbAll(){return new Promise((resolve,reject)=>{const req=db.transaction(
 function dbPutMany(rows){return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,'readwrite'),os=tx.objectStore(STORE);rows.forEach(r=>os.put(r));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}
 function dbClear(){return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,'readwrite');tx.objectStore(STORE).clear();tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)})}
 function dbDeleteMany(keys){if(!keys.length)return Promise.resolve();return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,'readwrite'),os=tx.objectStore(STORE);keys.forEach(k=>os.delete(k));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)})}
-function issueOrder(a,b){const x=String(a??'').trim(),y=String(b??'').trim();if(/^\\d+$/.test(x)&&/^\\d+$/.test(y)){if(x.length!==y.length)return y.length-x.length;return y===x?0:(x>y?-1:1)}return y.localeCompare(x,undefined,{numeric:true,sensitivity:'variant'})}
+function issueOrder(a,b){const x=String(a??'').trim(),y=String(b??'').trim();const digits=/^\d+$/;if(digits.test(x)&&digits.test(y)){const xx=x.replace(/^0+(?=\d)/,''),yy=y.replace(/^0+(?=\d)/,'');if(xx.length!==yy.length)return yy.length-xx.length;return xx===yy?0:(xx>yy?-1:1)}return y.localeCompare(x,undefined,{numeric:true,sensitivity:'variant'})}
 async function enforceLimit(){const all=[...records.values()].sort((a,b)=>issueOrder(a.issue,b.issue));const expired=all.slice(10000);if(!expired.length)return 0;const keys=expired.map(r=>r.issue);await dbDeleteMany(keys);keys.forEach(k=>records.delete(k));return keys.length}
 function val(o,keys){for(const k of keys){if(o[k]!==undefined&&o[k]!==null&&o[k]!=='')return o[k]}return ''}
 function asText(v){if(Array.isArray(v))return v.map(asText).join(', ');if(v&&typeof v==='object')return JSON.stringify(v);return String(v??'')}
@@ -72,7 +72,7 @@ async function collectOnce(){if(busy)return;busy=true;try{const x=await fetchPag
 async function backfill(){
  if(busy)return;busy=true;let added=0,updated=0;const pages=Math.max(1,Math.min(1000,Number($('pages').value)||100));
  try{for(let p=1;p<=pages;p++){if(records.size>=10000)break;status('Backfilling page '+p+'/'+pages+' • '+records.size+'/10,000 stored');const x=await fetchPage(p);added+=x.added;updated+=x.updated;if(x.count===0)break;await new Promise(r=>setTimeout(r,250))}
- render();status('Backfill finished • new '+added+' • refreshed '+updated+' • total stored '+records.size+' • ordered by exact issue number, newest first'+(records.size>=10000?' • 10,000-record target reached.':' • source may have fewer available records; increase pages or check API history.'))
+ render();status('Backfill finished • new '+added+' • refreshed '+updated+' • total stored '+records.size+' • sorted by exact issue digits, newest first'+(records.size>=10000?' • 10,000-record target reached.':' • source may have fewer available records; increase pages or check API history.'))
  }catch(e){render();status('Backfill stopped: '+e.message+' • saved records remain available.')}finally{busy=false}
 }
 function start(){if(timer)return;const sec=Math.max(3,Number($('interval').value)||10);collectOnce();timer=setInterval(()=>{if(!document.hidden)collectOnce()},sec*1000);$('startBtn').hidden=true;$('stopBtn').hidden=false;status('Automatic collection is ON • checking for new results every '+sec+' seconds while this page is open.')}

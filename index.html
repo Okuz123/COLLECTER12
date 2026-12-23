@@ -22,7 +22,7 @@
 </div>
 <button id="startBtn">Start auto-collect</button><button id="stopBtn" class="danger" hidden>Stop</button><button class="secondary" id="fetchOnce">Fetch once</button><button class="secondary" id="backfill">Backfill history</button>
 <div id="status">Opening local database…</div>
-<p class="note"><b>Automatic mode:</b> starts when this page loads and checks for new results at the interval above. It runs only while this page remains open in a browser. The archive keeps the latest 10,000 issues; when a newer issue arrives, the oldest stored issue is removed automatically. History availability and result correctness depend on the source API. Export JSON backups regularly.
+<p class="note"><b>Automatic mode:</b> starts when this page loads and checks for new results at the interval above. It runs only while this page remains open in a browser. Issues are displayed newest-to-oldest using exact digit-string comparison (not rounded JavaScript numbers). The archive keeps the latest 10,000 issues; when a newer issue arrives, the oldest stored issue is removed automatically. History availability and result correctness depend on the source API. Export JSON backups regularly.</p>
 </div>
 <div class="card"><div class="stats">
 <div class="stat"><b id="sTotal">0</b><span>Stored records</span></div><div class="stat"><b id="sBig">0</b><span>Big</span></div><div class="stat"><b id="sSmall">0</b><span>Small</span></div><div class="stat"><b id="sRed">0</b><span>Red</span></div><div class="stat"><b id="sGreen">0</b><span>Green</span></div><div class="stat"><b id="sViolet">0</b><span>Violet</span></div>
@@ -41,7 +41,7 @@ function dbAll(){return new Promise((resolve,reject)=>{const req=db.transaction(
 function dbPutMany(rows){return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,'readwrite'),os=tx.objectStore(STORE);rows.forEach(r=>os.put(r));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}
 function dbClear(){return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,'readwrite');tx.objectStore(STORE).clear();tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)})}
 function dbDeleteMany(keys){if(!keys.length)return Promise.resolve();return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,'readwrite'),os=tx.objectStore(STORE);keys.forEach(k=>os.delete(k));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)})}
-function issueOrder(a,b){const x=String(a),y=String(b),nx=Number(x),ny=Number(y);if(Number.isFinite(nx)&&Number.isFinite(ny))return ny-nx;return y.localeCompare(x,undefined,{numeric:true})}
+function issueOrder(a,b){const x=String(a??'').trim(),y=String(b??'').trim();if(/^\\d+$/.test(x)&&/^\\d+$/.test(y)){if(x.length!==y.length)return y.length-x.length;return y===x?0:(y>x?-1:1)}return y.localeCompare(x,undefined,{numeric:true,sensitivity:'variant'})}
 async function enforceLimit(){const all=[...records.values()].sort((a,b)=>issueOrder(a.issue,b.issue));const expired=all.slice(10000);if(!expired.length)return 0;const keys=expired.map(r=>r.issue);await dbDeleteMany(keys);keys.forEach(k=>records.delete(k));return keys.length}
 function val(o,keys){for(const k of keys){if(o[k]!==undefined&&o[k]!==null&&o[k]!=='')return o[k]}return ''}
 function asText(v){if(Array.isArray(v))return v.map(asText).join(', ');if(v&&typeof v==='object')return JSON.stringify(v);return String(v??'')}
@@ -68,11 +68,11 @@ async function fetchPage(page){
  const changed=[];let added=0;for(const item of list){if(!item||typeof item!=='object')continue;const r=normalize(item);if(!r)continue;const previous=records.get(r.issue);if(!previous)added++;if(!previous||JSON.stringify(previous.raw)!==JSON.stringify(r.raw)){if(previous)r.firstSeen=previous.firstSeen||r.firstSeen;records.set(r.issue,r);changed.push(r)}}
  if(changed.length)await dbPutMany(changed);const removed=await enforceLimit();return {added,updated:changed.length-added,removed,count:list.length};
 }
-async function collectOnce(){if(busy)return;busy=true;try{const x=await fetchPage(1);render();status(new Date().toLocaleTimeString()+' • fetched '+x.count+' • new '+x.added+' • saved '+records.size)}catch(e){status('Collection error: '+e.message)}finally{busy=false}}
+async function collectOnce(){if(busy)return;busy=true;try{const x=await fetchPage(1);render();status(new Date().toLocaleTimeString()+' • fetched '+x.count+' • new '+x.added+' • saved '+records.size+' • sorted by issue number, newest first')}catch(e){status('Collection error: '+e.message)}finally{busy=false}}
 async function backfill(){
  if(busy)return;busy=true;let added=0,updated=0;const pages=Math.max(1,Math.min(1000,Number($('pages').value)||100));
  try{for(let p=1;p<=pages;p++){if(records.size>=10000)break;status('Backfilling page '+p+'/'+pages+' • '+records.size+'/10,000 stored');const x=await fetchPage(p);added+=x.added;updated+=x.updated;if(x.count===0)break;await new Promise(r=>setTimeout(r,250))}
- render();status('Backfill finished • new '+added+' • refreshed '+updated+' • total stored '+records.size+(records.size>=10000?' • 10,000-record target reached.':' • source may have fewer available records; increase pages or check API history.'))
+ render();status('Backfill finished • new '+added+' • refreshed '+updated+' • total stored '+records.size+' • ordered by exact issue number, newest first'+(records.size>=10000?' • 10,000-record target reached.':' • source may have fewer available records; increase pages or check API history.'))
  }catch(e){render();status('Backfill stopped: '+e.message+' • saved records remain available.')}finally{busy=false}
 }
 function start(){if(timer)return;const sec=Math.max(3,Number($('interval').value)||10);collectOnce();timer=setInterval(()=>{if(!document.hidden)collectOnce()},sec*1000);$('startBtn').hidden=true;$('stopBtn').hidden=false;status('Automatic collection is ON • checking for new results every '+sec+' seconds while this page is open.')}

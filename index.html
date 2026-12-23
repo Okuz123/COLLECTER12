@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>WinGo Collector + Predictor Check</title>
+<title>WinGo 30S Results Collector</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif}
 body{background:#0f1115;color:#eee;padding:12px}
@@ -30,17 +30,13 @@ th{position:sticky;top:0;background:#1a1d24}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:3px}
 details{font-size:12px;margin-top:8px}
 pre{max-height:160px;overflow:auto;background:#0f1115;padding:8px;border-radius:6px;font-size:11px}
-.pred{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
-.pbox{background:#0f1115;border-radius:8px;padding:10px;text-align:center}
 .pbox small{display:block;color:#9aa;font-size:11px;margin-bottom:4px}
 .pbox b{font-size:22px;color:#ff9800}
 .note{font-size:11px;color:#9aa;margin-top:8px;line-height:1.4}
-.warn{color:#ffb74d}
-.good{color:#66bb6a}.bad{color:#ef5350}
 </style>
 </head>
 <body>
-<h1>WinGo 30S – Collector + Predictor Check</h1>
+<h1>WinGo 30S – Results Collector</h1>
 
 <div class="card">
   <label>API base URL</label>
@@ -59,19 +55,6 @@ pre{max-height:160px;overflow:auto;background:#0f1115;padding:8px;border-radius:
   <div id="status">Idle.</div>
   <details><summary>Last raw response</summary><pre id="raw">–</pre></details>
 </div>
-
-<div class="card">
-  <h2>Next result "prediction"</h2>
-  <div class="note" id="nextIssue"></div>
-  <div class="pred" id="predBox"></div>
-  <h2 style="margin-top:12px">Backtest: how often was each method right?</h2>
-  <div class="tablewrap" style="max-height:none"><table>
-    <thead><tr><th>Method</th><th>Target</th><th>Hits</th><th>Hit rate</th><th>Pure chance</th></tr></thead>
-    <tbody id="btBody"></tbody>
-  </table></div>
-  <div class="note" id="verdict"></div>
-</div>
-
 <div class="card">
   <div class="stats">
     <div class="stat"><b id="sTotal">0</b><span>Stored</span></div>
@@ -153,105 +136,6 @@ function sorted(){ // newest first
   return [...store.values()].sort((a,b)=> (a.issue < b.issue ? 1 : a.issue > b.issue ? -1 : 0));
 }
 
-// ---------- prediction methods ----------
-// series = array of numbers 0-9, oldest -> newest
-function argmax(arr){ let bi=0; for(let i=1;i<arr.length;i++) if(arr[i]>arr[bi]) bi=i; return bi; }
-
-function mFreq(series, W=50){
-  const s = series.slice(-W), c = Array(10).fill(0);
-  s.forEach(n=>c[n]++);
-  return argmax(c);
-}
-function mOverdue(series){ // number not seen for the longest time
-  const gap = Array(10).fill(series.length + 1);
-  for(let i=series.length-1;i>=0;i--){
-    const n = series[i], d = series.length-1-i;
-    if(gap[n] > series.length) gap[n] = d;
-  }
-  return argmax(gap);
-}
-function mMarkov(series){ // most common follower of the last number
-  const last = series[series.length-1], c = Array(10).fill(0);
-  for(let i=0;i<series.length-1;i++) if(series[i]===last) c[series[i+1]]++;
-  return c.some(x=>x>0) ? argmax(c) : mFreq(series);
-}
-function sizeOf(n){ return n>=5 ? 'Big' : 'Small'; }
-function sFreq(series, W=20){
-  const s = series.slice(-W); const big = s.filter(n=>n>=5).length;
-  return big*2 >= s.length ? 'Big' : 'Small';
-}
-function sReverse(series){ // bet against the last result (streak reversal)
-  return sizeOf(series[series.length-1]) === 'Big' ? 'Small' : 'Big';
-}
-function sMarkov(series){
-  const last = sizeOf(series[series.length-1]);
-  const c = {Big:0, Small:0};
-  for(let i=0;i<series.length-1;i++) if(sizeOf(series[i])===last) c[sizeOf(series[i+1])]++;
-  return c.Big >= c.Small ? 'Big' : 'Small';
-}
-
-const METHODS = [
-  {name:'Frequency (last 50)', target:'Number', fn:mFreq,    base:0.10, num:true},
-  {name:'Most overdue',        target:'Number', fn:mOverdue, base:0.10, num:true},
-  {name:'Markov follower',     target:'Number', fn:mMarkov,  base:0.10, num:true},
-  {name:'Majority (last 20)',  target:'Big/Small', fn:sFreq,    base:0.50},
-  {name:'Streak reversal',     target:'Big/Small', fn:sReverse, base:0.50},
-  {name:'Markov size',         target:'Big/Small', fn:sMarkov,  base:0.50}
-];
-
-function series(){
-  return sorted().slice().reverse().map(r=>r.number).filter(n=>n!=='' && !isNaN(n));
-}
-
-function backtest(s){
-  const MINW = 30, MAXTEST = 400;
-  const start = Math.max(MINW, s.length - MAXTEST);
-  return METHODS.map(m=>{
-    let hits=0, tests=0;
-    for(let i=start;i<s.length;i++){
-      const p = m.fn(s.slice(0,i));
-      const actual = m.num ? s[i] : sizeOf(s[i]);
-      if(p === actual) hits++;
-      tests++;
-    }
-    return {m, hits, tests, rate: tests ? hits/tests : 0};
-  });
-}
-
-function renderPrediction(){
-  const s = series();
-  const rows = sorted();
-  if(s.length < 40){
-    $('predBox').innerHTML = '';
-    $('btBody').innerHTML = '';
-    $('nextIssue').textContent = `Need at least 40 stored results (have ${s.length}). Run Backfill pages.`;
-    $('verdict').textContent = '';
-    return;
-  }
-  try{
-    $('nextIssue').textContent = 'Next period: ' + (BigInt(rows[0].issue) + 1n).toString();
-  }catch(e){ $('nextIssue').textContent = ''; }
-
-  $('predBox').innerHTML = METHODS.map(m=>{
-    const p = m.fn(s);
-    return `<div class="pbox"><small>${m.name}</small><b>${p}</b></div>`;
-  }).join('');
-
-  const bt = backtest(s);
-  $('btBody').innerHTML = bt.map(r=>{
-    const diff = r.rate - r.m.base;
-    const cls = diff > 0.05 ? 'good' : (diff < -0.02 ? 'bad' : '');
-    return `<tr><td>${r.m.name}</td><td>${r.m.target}</td><td>${r.hits}/${r.tests}</td>
-      <td class="${cls}">${(r.rate*100).toFixed(1)}%</td><td>${(r.m.base*100).toFixed(0)}%</td></tr>`;
-  }).join('');
-
-  const tests = bt[0].tests;
-  // rough noise band: ~2 standard deviations of luck
-  const noiseNum = 2*Math.sqrt(0.1*0.9/tests)*100;
-  const noiseSize = 2*Math.sqrt(0.5*0.5/tests)*100;
-  $('verdict').innerHTML = `<span class="warn">Reading this:</span> each method was tested on ${tests} past draws using only the data before each draw. Luck alone moves a number method about ±${noiseNum.toFixed(1)}% and a Big/Small method about ±${noiseSize.toFixed(1)}% around chance. If a hit rate sits inside that band, the method is doing nothing. Keep collecting more data and re-check: a method that looks good on a small sample usually falls back to chance.`;
-}
-
 // ---------- rendering ----------
 function render(){
   const rows = sorted();
@@ -267,7 +151,6 @@ function render(){
   $('sRed').textContent = rows.filter(r=>r.colour.includes('red')).length;
   $('sGreen').textContent = rows.filter(r=>r.colour.includes('green')).length;
   $('sViolet').textContent = rows.filter(r=>r.colour.includes('violet')).length;
-  renderPrediction();
 }
 
 // ---------- actions ----------
